@@ -13,15 +13,20 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Storage
+import androidx.compose.material.icons.rounded.Upload
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -33,20 +38,32 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kynarec.kmusic.R
+import com.kynarec.kmusic.enums.PopupType
 import com.kynarec.kmusic.ui.viewModels.AppViewModel
 import com.kynarec.kmusic.ui.viewModels.DataViewModel
+import com.kynarec.kmusic.utils.SmartMessage
+import io.github.vinceglb.filekit.FileKit
+import io.github.vinceglb.filekit.PlatformFile
+import io.github.vinceglb.filekit.dialogs.FileKitMode
+import io.github.vinceglb.filekit.dialogs.openFilePicker
+import io.github.vinceglb.filekit.dialogs.openFileSaver
+import io.github.vinceglb.filekit.name
+import kotlinx.coroutines.launch
 import org.koin.compose.viewmodel.koinActivityViewModel
+import java.time.LocalDate
 
 @Composable
 fun DataScreen(
     appViewModel: AppViewModel = koinActivityViewModel(),
     dataViewModel: DataViewModel = koinActivityViewModel(),
 ) {
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
     val showControlBar = appViewModel.state.collectAsStateWithLifecycle().value.showControlBar
@@ -54,8 +71,10 @@ fun DataScreen(
 
     var showDeleteDatabaseDialog by remember { mutableStateOf(false) }
     var showDeleteDownloadsDialog by remember { mutableStateOf(false) }
+    var pendingImportFile by remember { mutableStateOf<PlatformFile?>(null) }
 
     val dataUiState by dataViewModel.uiState.collectAsStateWithLifecycle()
+    val isDatabaseBusy = dataUiState.isExportingDatabase || dataUiState.isImportingDatabase
 
     LaunchedEffect(dataUiState) {
         dataViewModel.updateStats()
@@ -260,6 +279,7 @@ fun DataScreen(
                         // Delete Button (Danger action)
                         FilledIconButton(
                             onClick = { showDeleteDatabaseDialog = true },
+                            enabled = !isDatabaseBusy,
                             colors = IconButtonDefaults.filledIconButtonColors(
                                 containerColor = MaterialTheme.colorScheme.secondaryContainer,
                                 contentColor = MaterialTheme.colorScheme.onSecondaryContainer
@@ -271,6 +291,110 @@ fun DataScreen(
                                 contentDescription = "Clear library database",
                                 modifier = Modifier.size(20.dp)
                             )
+                        }
+                    }
+
+                    HorizontalDivider(
+                        thickness = 0.5.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        FilledTonalButton(
+                            onClick = {
+                                scope.launch {
+                                    val dateStr = LocalDate.now().toString()
+                                    val destination = runCatching {
+                                        FileKit.openFileSaver(
+                                            suggestedName = "kmusic_backup_$dateStr",
+                                            defaultExtension = "db"
+                                        )
+                                    }.getOrElse { e ->
+                                        SmartMessage(
+                                            message = "Could not open file saver: ${e.message}",
+                                            type = PopupType.Error,
+                                            context = context
+                                        )
+                                        null
+                                    }
+                                    if (destination != null) {
+                                        dataViewModel.exportDatabase(destination) { result ->
+                                            result.onSuccess {
+                                                SmartMessage(
+                                                    message = "Database exported successfully",
+                                                    type = PopupType.Success,
+                                                    context = context
+                                                )
+                                            }.onFailure { e ->
+                                                SmartMessage(
+                                                    message = "Export failed: ${e.message}",
+                                                    type = PopupType.Error,
+                                                    durationLong = true,
+                                                    context = context
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            },
+                            enabled = !isDatabaseBusy,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            if (dataUiState.isExportingDatabase) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(18.dp),
+                                    strokeWidth = 2.dp
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Rounded.Upload,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            Text(if (dataUiState.isExportingDatabase) "Exporting…" else "Export")
+                        }
+
+                        OutlinedButton(
+                            onClick = {
+                                scope.launch {
+                                    val pickedFile = runCatching {
+                                        FileKit.openFilePicker(mode = FileKitMode.Single)
+                                    }.getOrElse { e ->
+                                        SmartMessage(
+                                            message = "Could not open file picker: ${e.message}",
+                                            type = PopupType.Error,
+                                            context = context
+                                        )
+                                        null
+                                    }
+                                    if (pickedFile != null) {
+                                        pendingImportFile = pickedFile
+                                    }
+                                }
+                            },
+                            enabled = !isDatabaseBusy,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            if (dataUiState.isImportingDatabase) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(18.dp),
+                                    strokeWidth = 2.dp
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Rounded.Download,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            Text(if (dataUiState.isImportingDatabase) "Importing…" else "Import")
                         }
                     }
                 }
@@ -313,6 +437,40 @@ fun DataScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showDeleteDownloadsDialog = false }) { Text("Cancel") }
+            }
+        )
+    }
+
+    pendingImportFile?.let { fileToImport ->
+        AlertDialog(
+            onDismissRequest = { pendingImportFile = null },
+            title = { Text("Import Database?") },
+            text = {
+                Text(
+                    "Importing \"${fileToImport.name}\" will overwrite all your current playlists, favorites, and history, and restart the app."
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        pendingImportFile = null
+                        dataViewModel.importDatabase(fileToImport) { errorMessage ->
+                            SmartMessage(
+                                message = "Import failed: $errorMessage",
+                                type = PopupType.Error,
+                                durationLong = true,
+                                context = context
+                            )
+                        }
+                    }
+                ) {
+                    Text("Import & Restart", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingImportFile = null }) {
+                    Text("Cancel")
+                }
             }
         )
     }
