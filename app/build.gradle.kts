@@ -8,7 +8,12 @@ plugins {
     id("kotlin-parcelize")
 }
 
-val appVersion = "0.1.21"
+val appVersion = "0.1.22-alpha.8"
+
+
+ksp {
+    arg("room.schemaLocation", "$projectDir/schemas")
+}
 
 android {
     namespace = "com.kynarec.kmusic"
@@ -23,10 +28,6 @@ android {
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
-    }
-
-    ksp {
-        arg("room.schemaLocation", "$projectDir/schemas")
     }
 
     signingConfigs {
@@ -188,4 +189,6 @@ dependencies {
 
     // Animations
     implementation(libs.lottie.compose)
+
+    implementation(libs.newpipeextractor)
 }

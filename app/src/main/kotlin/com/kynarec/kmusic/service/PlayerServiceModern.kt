@@ -1,10 +1,7 @@
 package com.kynarec.kmusic.service
 
 import android.app.PendingIntent
-import android.content.Context
 import android.content.Intent
-import android.graphics.Bitmap
-import android.graphics.drawable.BitmapDrawable
 import android.util.Log
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -30,8 +27,6 @@ import androidx.media3.session.LibraryResult
 import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaSession
 import androidx.media3.session.SessionError
-import coil.imageLoader
-import coil.request.ImageRequest
 import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
@@ -46,6 +41,7 @@ import com.kynarec.kmusic.ui.viewModels.SettingsViewModel
 import com.kynarec.kmusic.utils.SmartMessage
 import com.kynarec.kmusic.utils.createFullMediaItem
 import com.kynarec.kmusic.utils.createMediaItemFromSong
+import com.kynarec.kmusic.utils.createOfflineMediaItem
 import com.kynarec.kmusic.utils.createPartialMediaItemFromSong
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -57,7 +53,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
-import java.io.ByteArrayOutputStream
 
 @UnstableApi
 class PlayerServiceModern : MediaLibraryService(), KoinComponent {
@@ -101,6 +96,7 @@ class PlayerServiceModern : MediaLibraryService(), KoinComponent {
          * Called when the player transitions to a new song or the playlist ends
          */
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            Log.i("PlayerService", "onMediaItemTransition called")
             when (reason) {
                 Player.MEDIA_ITEM_TRANSITION_REASON_AUTO ->
                     Log.i("PlayerService", "MEDIA_ITEM_TRANSITION_REASON_AUTO (Playback has automatically transitioned to the next media item)")
@@ -144,7 +140,8 @@ class PlayerServiceModern : MediaLibraryService(), KoinComponent {
                             val fullMediaItem = mediaItem.createFullMediaItem()
 
                             withContext(Dispatchers.Main) {
-                                if (fullMediaItem != MediaItem.EMPTY && currentIndex == player?.currentMediaItemIndex) {
+                                val atIndex = player?.getMediaItemAt(currentIndex)
+                                if (fullMediaItem != MediaItem.EMPTY && currentIndex == player?.currentMediaItemIndex && atIndex?.mediaId == mediaItem.mediaId) {
                                     player?.replaceMediaItem(currentIndex, fullMediaItem)
                                     player?.prepare()
                                     player?.play()
@@ -337,7 +334,7 @@ class PlayerServiceModern : MediaLibraryService(), KoinComponent {
                         }
                         ALL_SONGS_ID -> {
                             val allSongs = songDao.getAllSongs()
-                            allSongs.map { createPartialMediaItemFromSong(it, applicationContext) }
+                            allSongs.map { createPartialMediaItemFromSong(it, applicationContext, tag) }
                         }
                         SORT_OPTIONS_ID -> {
                             listOf(
@@ -353,11 +350,11 @@ class PlayerServiceModern : MediaLibraryService(), KoinComponent {
                         }
                         SORT_BY_TITLE_ID -> {
                             val sortedSongs = songDao.getAllSongs().sortedBy { it.title }
-                            sortedSongs.map { createPartialMediaItemFromSong(it, applicationContext) }
+                            sortedSongs.map { createPartialMediaItemFromSong(it, applicationContext, tag) }
                         }
                         SORT_BY_ARTIST_ID -> {
                             val sortedSongs = songDao.getAllSongs().sortedBy { it.artists.first().name }
-                            sortedSongs.map { createPartialMediaItemFromSong(it, applicationContext) }
+                            sortedSongs.map { createPartialMediaItemFromSong(it, applicationContext, tag) }
                         }
                         else -> {
                             Log.w(tag, "Invalid parentId: $parentId")
@@ -413,7 +410,7 @@ class PlayerServiceModern : MediaLibraryService(), KoinComponent {
                         val song = songDao.getSongById(mediaId)
                         if (song != null) {
                             Log.i(tag, "Found song with mediaId: $mediaId. Creating full MediaItem.")
-                            val mediaItem = createMediaItemFromSong(song, applicationContext)
+                            val mediaItem = createMediaItemFromSong(song, applicationContext,isSongDownloaded(mediaId))
                             future.set(LibraryResult.ofItem(mediaItem, null))
                         } else {
                             Log.e(tag, "Could not find song with mediaId: $mediaId")
@@ -592,38 +589,10 @@ class PlayerServiceModern : MediaLibraryService(), KoinComponent {
         }
     }
 
-    private suspend fun createOfflineMediaItem(
-        context: Context,
-        mediaItem: MediaItem,
-    ): Result<MediaItem> {
-        val songId = mediaItem.mediaId
-        if (mediaItem.localConfiguration?.customCacheKey != songId) {
-            val request = ImageRequest.Builder(context)
-                .data(mediaItem.mediaMetadata.artworkUri)
-                .allowHardware(false)
-                .build()
+    fun isSongDownloaded(songId: String): Boolean {
+        val download = downloadManager.downloadIndex.getDownload(songId)
+        val isDownloaded = download != null && download.state == Download.STATE_COMPLETED
 
-            val result = context.imageLoader.execute(request)
-            val bitmap = (result.drawable as? BitmapDrawable)?.bitmap
-            val artworkData = bitmap?.let {
-                val outputStream = ByteArrayOutputStream()
-                it.compress(Bitmap.CompressFormat.PNG, 100, outputStream)
-                outputStream.toByteArray()
-            }
-            val offlineNeighborItem = MediaItem.Builder()
-                .setMediaId(songId)
-                .setUri(mediaItem.localConfiguration?.uri.toString())
-                .setMediaMetadata(
-                    MediaMetadata.Builder()
-                        .setTitle(mediaItem.mediaMetadata.title)
-                        .setArtist(mediaItem.mediaMetadata.artist)
-                        .setArtworkData(artworkData, MediaMetadata.PICTURE_TYPE_FRONT_COVER).build()
-                )
-                .setCustomCacheKey(songId)
-                .build()
-            return Result.success(offlineNeighborItem)
-        } else {
-            return Result.failure(Exception("MediaItem already has customCacheKey"))
-        }
+        return isDownloaded && downloadCache.getCachedSpans(songId).isNotEmpty()
     }
 }

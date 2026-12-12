@@ -22,9 +22,12 @@ import com.kynarec.kmusic.service.innertube.responses.SearchCommunityPlaylistsRe
 import com.kynarec.kmusic.service.innertube.responses.SearchResponse
 import com.kynarec.kmusic.service.innertube.responses.SearchSuggestionsResponse
 import innertube.responses.BrowseSongsResponse
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+
 
 private val json = Json { ignoreUnknownKeys = true }
 
@@ -295,37 +298,18 @@ suspend fun playSongByIdWithBestBitrate(videoId: String): String {
 }
 
 suspend fun playSongById(videoId: String): String {
-    val json = json
+    println("playSongById was called with videoId: $videoId")
 
-    val raw = InnerTube(ClientName.AndroidVr).player(videoId)
     try {
-        val response = json.decodeFromString<PlayerResponse>(raw)
-//        response.streamingData?.adaptiveFormats?.forEach {
-//            println("Adaptive: itag: ${it.itag}, audioQuality: ${it.audioQuality}, url: ${it.url}")
-//        }
-//        response.streamingData?.formats?.forEach {
-//            println("Format: itag: ${it.itag}, audioQuality: ${it.audioQuality}, url: ${it.url}")
-//        }
-
-        val url: String? =
-            response.streamingData?.adaptiveFormats
-                ?.firstOrNull { it.itag == 251 }
-                ?.url
-                ?: response.streamingData?.formats
-                    ?.firstOrNull { it.itag == 18 }
-                    ?.url
-
-//            ?.adaptiveFormats
-//            ?.filter { it.audioQuality in listOf("AUDIO_QUALITY_HIGH", "AUDIO_QUALITY_MEDIUM") }
-//            ?.filter { it.url != null }
-//            ?.maxByOrNull { it.averageBitrate ?: 0 }
-
-        println("Song URL: $url")
-
-        return url ?: "NA"
+        return withContext(Dispatchers.IO) {
+            when (val resolve = UrlFetcher().resolve(videoId)) {
+                is NetworkResult.Success -> return@withContext resolve.data
+                else -> "NA"
+            }
+        }
     } catch (e: Exception) {
         e.printStackTrace()
-        return ""
+        return "NA"
     }
 }
 
@@ -901,9 +885,12 @@ suspend fun getArtist(browseId: String): NetworkResult<ArtistPage> {
         ?.artistText
 
     val description = parsed
-        .artistMicroformat
-        ?.artistMicroformatDataRenderer
+        .artistHeader
+        ?.artistMusicImmersiveHeaderRenderer
         ?.artistDescription
+        ?.artistRuns
+        ?.firstOrNull()
+        ?.artistText?.substringBefore("From Wikipedia (")?.trim()
 
     val thumbnail = parsed
         .artistHeader
