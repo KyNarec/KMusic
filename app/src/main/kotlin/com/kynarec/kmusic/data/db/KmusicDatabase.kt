@@ -40,7 +40,7 @@ import com.kynarec.kmusic.data.db.entities.SongPlaylistMap
     autoMigrations = [
         AutoMigration(from = 12, to = 13)
     ],
-    version = 13
+    version = KmusicDatabase.CURRENT_VERSION
 )
 @TypeConverters(Converters::class)
 abstract class KmusicDatabase : RoomDatabase() {
@@ -53,20 +53,35 @@ abstract class KmusicDatabase : RoomDatabase() {
     abstract fun githubDao(): GithubDao
 
     companion object {
+        const val DATABASE_NAME = "kmusic.db"
+        const val CURRENT_VERSION = 13
+        const val MIN_SUPPORTED_IMPORT_VERSION = 10
+
         @Volatile private var INSTANCE: KmusicDatabase? = null
+
+        fun buildDatabase(context: Context, dbName: String = DATABASE_NAME): KmusicDatabase {
+            return Room.databaseBuilder(
+                context.applicationContext,
+                KmusicDatabase::class.java,
+                dbName
+            )
+                //                    .addMigrations(MIGRATION_1_2)
+                .addMigrations(MIGRATION_10_11)
+                .addMigrations(MIGRATION_11_12)
+                .fallbackToDestructiveMigration(false)
+                .build()
+        }
 
         fun getDatabase(context: Context): KmusicDatabase {
             return INSTANCE ?: synchronized(this) {
-                Room.databaseBuilder(
-                    context.applicationContext,
-                    KmusicDatabase::class.java,
-                    "kmusic.db"
-                )
-                    //                    .addMigrations(MIGRATION_1_2)
-                    .addMigrations(MIGRATION_10_11)
-                    .addMigrations(MIGRATION_11_12)
-                    .fallbackToDestructiveMigration(false)
-                    .build().also { INSTANCE = it }
+                INSTANCE ?: buildDatabase(context, DATABASE_NAME).also { INSTANCE = it }
+            }
+        }
+
+        fun closeDatabase() {
+            synchronized(this) {
+                INSTANCE?.close()
+                INSTANCE = null
             }
         }
 

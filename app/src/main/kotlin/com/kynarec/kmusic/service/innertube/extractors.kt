@@ -516,14 +516,37 @@ suspend fun getAlbumAndSongs(browseId: String): NetworkResult<AlbumWithSongsAndI
         ?.microformatDataRenderer
         ?.urlCanonical
 
-    for (item in albumItems.orEmpty()) {
-        val songId = item
-            .musicResponsiveListItemRenderer
+    for ((musicResponsiveListItemRenderer) in albumItems.orEmpty()) {
+        var songId = musicResponsiveListItemRenderer
             ?.playlistItemData
             ?.videoId ?: continue
 
-        val songTitle = item
-            .musicResponsiveListItemRenderer
+        // When a song in am album redirects to the songs music video (which has a different id than the actual song)
+        // the actual song id can be found in the track credits
+        musicResponsiveListItemRenderer
+            .menu
+            ?.menuRenderer
+            ?.items?.let {
+                it.forEach { menuItem ->
+                    val isSongCreditsAvailable = menuItem.menuNavigationItemRenderer
+                        ?.navigationEndpoint
+                        ?.browseEndpoint
+                        ?.browseEndpointContextSupportedConfigs
+                        ?.browseEndpointContextMusicConfig
+                        ?.pageType == "MUSIC_PAGE_TYPE_TRACK_CREDITS"
+
+                    val betterSongId = menuItem.menuNavigationItemRenderer
+                        ?.navigationEndpoint
+                        ?.browseEndpoint
+                        ?.browseId
+                        ?.substringAfter("MPTC")
+
+                    if (isSongCreditsAvailable && betterSongId != null)
+                        songId = betterSongId
+                }
+            }
+
+        val songTitle = musicResponsiveListItemRenderer
             .flexColumns
             ?.firstOrNull()
             ?.musicResponsiveListItemFlexColumnRenderer
@@ -532,8 +555,7 @@ suspend fun getAlbumAndSongs(browseId: String): NetworkResult<AlbumWithSongsAndI
             ?.firstOrNull()
             ?.text
 
-        val songDuration = item
-            .musicResponsiveListItemRenderer
+        val songDuration = musicResponsiveListItemRenderer
             .fixedColumns
             ?.firstOrNull()
             ?.musicResponsiveListItemFixedColumnRenderer
@@ -543,21 +565,20 @@ suspend fun getAlbumAndSongs(browseId: String): NetworkResult<AlbumWithSongsAndI
             ?.text
 
         val artistsList = mutableListOf<SongArtist>()
-        if (item
-                .musicResponsiveListItemRenderer
+        if (musicResponsiveListItemRenderer
                 .flexColumns?.get(1)
                 ?.musicResponsiveListItemFlexColumnRenderer
                 ?.text
                 ?.runs == null
         ) {
-            val artistName = item.musicResponsiveListItemRenderer.overlay
+            val artistName = musicResponsiveListItemRenderer.overlay
                 ?.musicItemThumbnailOverlayRenderer
                 ?.content
                 ?.musicPlayButtonRenderer
                 ?.accessibilityPlayData
                 ?.accessibilityData
                 ?.label?.split("- ")?.getOrNull(1)
-            val artist = item.musicResponsiveListItemRenderer
+            val artist = musicResponsiveListItemRenderer
                 .menu
                 ?.menuRenderer
                 ?.items
@@ -575,8 +596,7 @@ suspend fun getAlbumAndSongs(browseId: String): NetworkResult<AlbumWithSongsAndI
                 )
             )
         } else {
-            val artistRuns = item
-                .musicResponsiveListItemRenderer
+            val artistRuns = musicResponsiveListItemRenderer
                 .flexColumns
                 .get(1)
                 .musicResponsiveListItemFlexColumnRenderer
@@ -604,7 +624,7 @@ suspend fun getAlbumAndSongs(browseId: String): NetworkResult<AlbumWithSongsAndI
         }
 
         val albumId = if (browseId.length > 20) {
-            item.musicResponsiveListItemRenderer
+            musicResponsiveListItemRenderer
                 .flexColumns
                 ?.get(2)
                 ?.musicResponsiveListItemFlexColumnRenderer
