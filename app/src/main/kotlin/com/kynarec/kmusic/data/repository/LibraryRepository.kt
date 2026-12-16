@@ -12,6 +12,8 @@ import com.kynarec.kmusic.data.db.entities.Artist
 import com.kynarec.kmusic.data.db.entities.Playlist
 import com.kynarec.kmusic.data.db.entities.Song
 import com.kynarec.kmusic.data.db.entities.SongAlbumMap
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 class LibraryRepository(
     private val songDao: SongDao,
@@ -29,17 +31,17 @@ class LibraryRepository(
         artistDao.deleteUnbookmarkedArtists()
     }
 
-    suspend fun maybeAddSongToDB(song: Song) {
-        if (songDao.getSongById(song.id) != null) return
+    suspend fun maybeAddSongToDB(song: Song) = withContext(Dispatchers.IO) {
+        if (songDao.getSongById(song.id) != null) return@withContext
         songDao.insertSong(song)
     }
 
-    suspend fun toggleFavoriteSong(song: Song) {
+    suspend fun toggleFavoriteSong(song: Song) = withContext(Dispatchers.IO) {
         songDao.updateLikedAt(song.id, song.toggleLike().likedAt)
     }
 
     @OptIn(UnstableApi::class)
-    suspend fun toggleFavoriteAlbum(album: Album, albumSongs: List<Song>) {
+    suspend fun toggleFavoriteAlbum(album: Album, albumSongs: List<Song>) = withContext(Dispatchers.IO) {
         val updated = album.toggleBookmark()
         albumDao.upsertAlbum(updated)
 
@@ -65,12 +67,12 @@ class LibraryRepository(
         }
     }
 
-    suspend fun toggleFavoriteArtist(artist: Artist) {
+    suspend fun toggleFavoriteArtist(artist: Artist) = withContext(Dispatchers.IO) {
         val updated = artist.toggleBookmark()
         artistDao.updateArtist(updated)
     }
 
-    suspend fun deletePlaylist(playlist: Playlist) {
+    suspend fun deletePlaylist(playlist: Playlist) = withContext(Dispatchers.IO) {
         playlistDao.deletePlaylist(playlist)
     }
 }
